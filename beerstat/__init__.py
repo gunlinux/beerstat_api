@@ -1,11 +1,13 @@
+import logging
 from contextlib import asynccontextmanager
 
 import sentry_sdk
-
 from aiosqlitepool import SQLiteConnectionPool
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sentry_sdk.integrations.logging import LoggingIntegration
+
 from beerstat.api.v1.admin import admin_router
 from beerstat.api.v1.donates import donates_router
 from beerstat.api.v1.widgets import widgets_router
@@ -33,7 +35,16 @@ async def _domain_error_handler(request: Request, exc: Exception) -> JSONRespons
 def create_app(settings: Settings | None = None) -> FastAPI:
     _settings = settings or Settings.model_validate({})
     if _settings.sentry_dsn:
-        sentry_sdk.init(dsn=_settings.sentry_dsn, environment="production")
+        sentry_sdk.init(
+            dsn=_settings.sentry_dsn,
+            environment="production",
+            integrations=[
+                LoggingIntegration(
+                    level=logging.INFO,
+                    event_level=logging.WARNING,
+                ),
+            ],
+        )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
