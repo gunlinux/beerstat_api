@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 
+import sentry_sdk
+
 from aiosqlitepool import SQLiteConnectionPool
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -30,6 +32,8 @@ async def _domain_error_handler(request: Request, exc: Exception) -> JSONRespons
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     _settings = settings or Settings.model_validate({})
+    if _settings.sentry_dsn:
+        sentry_sdk.init(dsn=_settings.sentry_dsn, environment="production")
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
