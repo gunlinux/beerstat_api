@@ -1,7 +1,9 @@
 from collections.abc import Awaitable, Callable
+from typing import cast
 
 import aiosqlite
 
+from beerstat.performance import TimedConnection
 from beerstat.settings import Settings
 
 
@@ -17,6 +19,16 @@ def make_connection_factory(
     settings: Settings,
 ) -> Callable[[], Awaitable[aiosqlite.Connection]]:
     async def factory() -> aiosqlite.Connection:
-        return await sqlite_connection(settings.sqlite_uri)
+        conn = await sqlite_connection(settings.sqlite_uri)
+        if not settings.sentry_dsn:
+            return conn
+        return cast(
+            aiosqlite.Connection,
+            TimedConnection(
+                conn,
+                dsn=settings.sentry_dsn,
+                sample_rate=settings.sentry_traces_sample_rate,
+            ),
+        )
 
     return factory

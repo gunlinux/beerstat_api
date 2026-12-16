@@ -15,6 +15,7 @@ from beerstat.api.v1.widgets_page import widgets_page
 from beerstat.domain.exceptions import DomainError, NotFoundError
 from beerstat.infrastructure.factory import RepoFactory
 from beerstat.infrastructure.sqlite import make_connection_factory
+from beerstat.performance import PerformanceMiddleware
 from beerstat.settings import Settings
 
 
@@ -59,6 +60,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         await db_pool.close()
 
     app = FastAPI(lifespan=lifespan)
+    if _settings.sentry_dsn:
+        app.add_middleware(
+            PerformanceMiddleware,
+            dsn=_settings.sentry_dsn,
+            sample_rate=_settings.sentry_traces_sample_rate,
+        )
     app.add_exception_handler(NotFoundError, _not_found_handler)
     app.add_exception_handler(DomainError, _domain_error_handler)
     app.include_router(donates_router)
