@@ -1,36 +1,29 @@
 # syntax=docker/dockerfile:1
 
-FROM python:3.12-slim AS builder
+FROM rust:1-slim AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
-
-ENV UV_PYTHON_DOWNLOADS=never \
-    UV_LINK_MODE=copy
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends pkg-config ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-
-COPY pyproject.toml uv.lock .python-version ./
-RUN uv sync --frozen --no-dev --no-install-project
-
-COPY beerstat ./beerstat
-COPY migrations ./migrations
-COPY static ./static
+COPY Cargo.toml Cargo.lock ./
+COPY src ./src
 COPY templates ./templates
-COPY main.py migrate.py yoyo.ini ./
+RUN cargo build --release --locked
 
-FROM python:3.12-slim AS runtime
+FROM debian:bookworm-slim AS runtime
 
-ENV PYTHONUNBUFFERED=1 \
-    PATH="/app/.venv/bin:$PATH"
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
+COPY --from=builder /app/target/release/beerstat-api /usr/local/bin/beerstat-api
+COPY static ./static
 
-COPY --from=builder /app/.venv /app/.venv
-COPY --from=builder /app/beerstat /app/beerstat
-COPY --from=builder /app/migrations /app/migrations
-COPY --from=builder /app/static /app/static
-COPY --from=builder /app/templates /app/templates
-COPY --from=builder /app/main.py /app/migrate.py /app/yoyo.ini ./
-
+ENV HOST=127.0.0.1 \
+    PORT=6016
 EXPOSE 6016
-CMD ["uvicorn", "--workers", "3", "--host", "127.0.0.1", "--port", "6016", "beerstat:app"]
+
+CMD ["beerstat-api"]

@@ -15,19 +15,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: astral-sh/setup-uv@v6
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          enable-cache: true
-          python-version: "3.12"
+          components: rustfmt, clippy
 
-      - name: Install dependencies
-        run: uv sync --dev
+      - uses: Swatinem/rust-cache@v2
 
-      - name: Lint
-        run: uv run ruff check .
+      - name: Format
+        run: cargo fmt --check
 
-      - name: Type check
-        run: uv run pyright
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
 
       - name: Tests
-        run: uv run pytest -q
+        run: cargo test --locked

@@ -9,7 +9,7 @@
     {% for d in donators %}
       <tr class="donation-item">
         <td class="donation-name user">{{ d.name }}</td>
-        <td class="donator-total">{{ "%.2f"|format(d.total) }} ₽</td>
+        <td class="donator-total">{{ d.total }} ₽</td>
       </tr>
       {% else %}
       <tr class="donation-empty"><td>No donations yet.</td></tr>

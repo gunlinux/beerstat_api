@@ -17,11 +17,11 @@
       <a class="navbar-brand fw-semibold text-light" href="/admin/">BeerStat Admin</a>
       <ul class="navbar-nav">
         <li class="nav-item">
-          <a class="nav-link{% if request.url.path == '/admin/' %} active fw-semibold{% endif %}"
+          <a class="nav-link{% if current_path == '/admin/' %} active fw-semibold{% endif %}"
              href="/admin/">Widgets</a>
         </li>
         <li class="nav-item">
-          <a class="nav-link{% if '/donations' in request.url.path %} active fw-semibold{% endif %}"
+          <a class="nav-link{% if '/donations' in current_path %} active fw-semibold{% endif %}"
              href="/admin/donations/">Donations</a>
         </li>
       </ul>

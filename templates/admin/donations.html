@@ -30,8 +30,8 @@
         <tr id="donation-{{ d.id }}">
           <td class="text-secondary">{{ d.id }}</td>
           <td class="fw-medium">{{ d.name }}</td>
-          <td class="font-monospace">{{ "%.2f"|format(d.value) }}</td>
-          <td class="text-secondary small">{{ d.date.strftime('%Y-%m-%d %H:%M') }}</td>
+          <td class="font-monospace">{{ d.value }}</td>
+          <td class="text-secondary small">{{ d.date_display }}</td>
           <td class="text-end">
             <a href="/admin/donations/{{ d.id }}/edit"
                class="btn btn-outline-primary btn-sm me-1">
