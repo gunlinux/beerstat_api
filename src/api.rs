@@ -134,8 +134,20 @@ fn parse_widget_form(form: WidgetForm) -> Result<(String, i64, i64, String, i64)
     Ok((form.name, form.timeout, form.showtime, form.template, order))
 }
 
+async fn health(State(state): State<AppState>) -> Json<serde_json::Value> {
+    let db_ok = sqlx::query_scalar::<_, i32>("SELECT 1")
+        .fetch_one(&state.pool)
+        .await
+        .is_ok();
+    Json(json!({
+        "status": if db_ok { "ok" } else { "error" },
+        "database": db_ok
+    }))
+}
+
 pub fn router(state: AppState) -> Router {
     Router::new()
+        .route("/health", get(health))
         .route("/donate", post(donate))
         .route("/balance", get(balance))
         .route("/donations/last", get(last_donations))
