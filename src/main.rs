@@ -2,9 +2,12 @@ mod api;
 mod config;
 mod dates;
 mod errors;
+mod migrate;
 mod performance;
 mod repo;
 mod templates;
+#[cfg(test)]
+mod test_db;
 
 use std::sync::Arc;
 
@@ -31,6 +34,22 @@ async fn main() -> Result<()> {
 
     let config = Arc::new(Config::from_env().map_err(anyhow::Error::msg)?);
 
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--migrate-from-sqlite") {
+        let sqlite_path = args.get(2).ok_or_else(|| {
+            anyhow::anyhow!("usage: beerstat-api --migrate-from-sqlite <sqlite.db>")
+        })?;
+        let pool = repo::connect_postgres(&config.database_url).await?;
+        repo::init_db(&pool).await?;
+        let stats = migrate::migrate_sqlite_to_postgres(sqlite_path, &pool).await?;
+        info!(
+            donations = stats.donations,
+            widgets = stats.widgets,
+            "SQLite migration complete"
+        );
+        return Ok(());
+    }
+
     let _sentry_guard = if config.sentry_dsn.is_empty() {
         None
     } else {
@@ -44,7 +63,7 @@ async fn main() -> Result<()> {
     };
 
     info!("Starting beerstat_api (Rust)...");
-    let pool = repo::connect_sqlite(&config.sqlite_uri).await?;
+    let pool = repo::connect_postgres(&config.database_url).await?;
     repo::init_db(&pool).await?;
 
     let perf = Perf::start(&config.sentry_dsn, config.sentry_traces_sample_rate);

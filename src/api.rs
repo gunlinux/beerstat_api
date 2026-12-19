@@ -12,8 +12,7 @@ use chrono::{Duration, Local, Utc};
 use minijinja::Environment;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::SqlitePool;
-use tower_http::services::ServeDir;
+use sqlx::PgPool;
 
 use crate::config::Config;
 use crate::dates::{format_display, format_input, parse_datetime, py_float_str};
@@ -23,7 +22,7 @@ use crate::repo::{self, DonateOut, DonatorSummary, WidgetOut};
 
 #[derive(Clone)]
 pub struct AppState {
-    pub pool: SqlitePool,
+    pub pool: PgPool,
     pub config: Arc<Config>,
     pub templates: Arc<Environment<'static>>,
     pub perf: Option<Perf>,
@@ -178,7 +177,6 @@ pub fn router(state: AppState) -> Router {
             "/admin/donations/{donate_id}",
             delete(admin_donation_delete),
         )
-        .nest_service("/static", ServeDir::new("static"))
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),
             perf_middleware,
@@ -194,14 +192,13 @@ async fn perf_middleware(
     let Some(perf) = state.perf.clone() else {
         return next.run(req).await;
     };
+    let Some(matched) = req.extensions().get::<MatchedPath>() else {
+        return next.run(req).await;
+    };
+    let path = matched.as_str().to_string();
     let started = Instant::now();
     let method = req.method().to_string();
     let host = normalize_host(req.headers().get(HOST).and_then(|v| v.to_str().ok()));
-    let path = req
-        .extensions()
-        .get::<MatchedPath>()
-        .map(|p| p.as_str().to_string())
-        .unwrap_or_else(|| req.uri().path().to_string());
 
     let response = next.run(req).await;
     let duration = started.elapsed().as_secs_f64();
@@ -595,32 +592,30 @@ mod tests {
 
     struct TestApp {
         router: Router,
-        _dir: tempfile::TempDir,
+        db: crate::test_db::TestDb,
     }
 
-    async fn test_app() -> TestApp {
-        let dir = tempfile::tempdir().unwrap();
-        let db_path = dir.path().join("beerstat-test.db");
+    async fn test_app() -> Option<TestApp> {
+        let db = crate::test_db::create().await?;
+        repo::init_db(&db.pool).await.unwrap();
         let config = Config {
-            sqlite_uri: db_path.to_string_lossy().to_string(),
+            database_url: db.url.clone(),
             showtime: 30,
             sentry_dsn: String::new(),
             sentry_traces_sample_rate: 1.0,
             host: "127.0.0.1".into(),
             port: 0,
         };
-        let pool = repo::connect_sqlite(&config.sqlite_uri).await.unwrap();
-        repo::init_db(&pool).await.unwrap();
         let state = AppState {
-            pool,
+            pool: db.pool.clone(),
             config: Arc::new(config),
             templates: Arc::new(crate::templates::environment()),
             perf: None,
         };
-        TestApp {
+        Some(TestApp {
             router: router(state),
-            _dir: dir,
-        }
+            db,
+        })
     }
 
     async fn request(
@@ -676,7 +671,10 @@ mod tests {
 
     #[tokio::test]
     async fn donation_api_flow() {
-        let test = test_app().await;
+        let Some(test) = test_app().await else {
+            eprintln!("skipping: TEST_DATABASE_URL not set");
+            return;
+        };
         let app = &test.router;
 
         let (status, text) = post_json(
@@ -740,11 +738,15 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        test.db.cleanup().await;
     }
 
     #[tokio::test]
     async fn widget_api_and_error_envelope() {
-        let test = test_app().await;
+        let Some(test) = test_app().await else {
+            eprintln!("skipping: TEST_DATABASE_URL not set");
+            return;
+        };
         let app = &test.router;
 
         let (status, _, text) = request(app, "GET", "/widget/", None, None).await;
@@ -783,11 +785,15 @@ mod tests {
         let (status, _, text) = request(app, "GET", "/page/", None, None).await;
         assert_eq!(status, StatusCode::OK);
         assert!(text.contains("widget-slot"));
+        test.db.cleanup().await;
     }
 
     #[tokio::test]
     async fn admin_donations_flow() {
-        let test = test_app().await;
+        let Some(test) = test_app().await else {
+            eprintln!("skipping: TEST_DATABASE_URL not set");
+            return;
+        };
         let app = &test.router;
 
         let (status, text) = post_json(
@@ -844,5 +850,6 @@ mod tests {
 
         let (status, _, _) = request(app, "DELETE", "/admin/donations/9999", None, None).await;
         assert_eq!(status, StatusCode::NOT_FOUND);
+        test.db.cleanup().await;
     }
 }

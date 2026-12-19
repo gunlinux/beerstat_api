@@ -74,11 +74,12 @@ Admin UI in a browser:
 | GET | `/admin/donations/?page=N` | paginated donations (20 per page) |
 | GET/POST | `/admin/donations/{id}/edit` | edit donation form |
 | DELETE | `/admin/donations/{id}` | delete donation (`200` / `404`) |
-| GET | `/static/*` | static CSS |
+
+`/static/*` is served directly by nginx from the repo checkout (`deploy/nginx/bs.gunlinux.ru-static.conf`), not by the Rust service.
 
 Notes:
 
-- Dates accept ISO 8601 (`2026-12-18T12:00:00Z`, `2026-12-18T12:00`, with or without offset) and are stored in SQLite in UTC.
+- Dates accept ISO 8601 (`2026-12-18T12:00:00Z`, `2026-12-18T12:00`, with or without offset) and are stored in PostgreSQL as UTC text.
 - Empty donor `name` is stored/returned as `Anonym`. Widget `showtime` defaults to `SHOWTIME` (30).
 - Errors: `404 {"error":"not_found","detail":"WidgetNotFoundError" | "DonateNotFoundError"}`;
   internal/domain errors: `500 {"error":"domain_error","detail":"..."}`.
@@ -89,7 +90,7 @@ Notes:
 
 Environment variables (`.env` is loaded at startup if present):
 
-- `SQLITE_URI` — default `beer.db`; prod `/data/mydatabase.db` (passed by the systemd unit)
+- `DATABASE_URL` — PostgreSQL DSN; prod `postgresql://beerstat_api:…@127.0.0.1:5433/beerstat_api` (from `.env`), default `postgresql://postgres:postgres@localhost:5432/beerstat_api`
 - `SHOWTIME` — default widget showtime in seconds, default `30`
 - `SENTRY_DSN`, `SENTRY_TRACES_SAMPLE_RATE`
 - `HOST` / `PORT` — default `127.0.0.1:6016`
@@ -98,32 +99,34 @@ Environment variables (`.env` is loaded at startup if present):
 
 - **Host:** `gunlinux.ru`
 - **Repo checkout:** `/home/loki/projects/bot/beerstat_api`
-- **Env file:** `/home/loki/projects/bot/beerstat_api/.env` (mode 600; currently `SENTRY_DSN`)
+- **Env file:** `/home/loki/projects/bot/beerstat_api/.env` (mode 600; `DATABASE_URL`, `SENTRY_DSN`)
 - **Systemd unit:** `bs.gunlinux.ru.service` (`deploy/bs.gunlinux.ru.service`)
 - **Container:** `beerstat_api`, image `gunlinuxloki/beerstat_api:<sha7>`, `--network host`
 - **Bind:** `127.0.0.1:6016`
-- **nginx:** `https://bs.gunlinux.ru` → `127.0.0.1:6016`
-- **SQLite DB:** host `/home/loki/projects/bot/beerstat/instance/mydatabase.db` mounted as `/data/mydatabase.db`;
-  shared with the `beerstat` consumer (WAL + `busy_timeout=5000` on every connection)
+- **nginx:** `https://bs.gunlinux.ru` → `127.0.0.1:6016`; `/static/` and `/favicon.ico` handled directly by nginx (included from `/etc/nginx/snippets/bs.gunlinux.ru-static.conf`)
+- **PostgreSQL:** shared `db` container on `127.0.0.1:5433`, dedicated database/role `beerstat_api`
 - **Sentry:** project `/7` (`SENTRY_DSN`); WARNING/ERROR and performance transactions report to `bugs.gunlinux.ru`
-- **Templates:** embedded into the binary at compile time via minijinja; `static/` is served from `/app/static` in the image
+- **Templates:** embedded into the binary at compile time via minijinja; `static/` is served by nginx from `/home/loki/projects/bot/beerstat_api/static`
 
 ## Data safety
 
-- Schema setup on startup is idempotent: `CREATE TABLE IF NOT EXISTS` for `donations`/`widgets`, adds `commentary`/`order`
-  columns only if missing, and seeds default widgets with `INSERT OR IGNORE` (IDs 7, 9, 10, 11). Existing rows are never overwritten or dropped.
-- Migrating from the old Python service does not require a separate migration step: the Rust service uses the same SQLite schema and data.
-- Before deploying or changing schema, back up the DB with SQLite's online backup API (safe with WAL):
+- Schema setup on startup is idempotent: `CREATE TABLE IF NOT EXISTS` for `donations`/`widgets`, seeds default widgets
+  with `ON CONFLICT (id) DO NOTHING` (IDs 7, 9, 10, 11), and syncs identity sequences. Existing rows are never overwritten or dropped.
+- One-time migration from the legacy SQLite file:
   ```bash
-  ssh -p 187 loki@gunlinux.ru 'python3 -c "import sqlite3,time; s=sqlite3.connect(\"/home/loki/projects/bot/beerstat/instance/mydatabase.db\"); d=sqlite3.connect(\"/home/loki/backups/beerstat_api-$(date +%Y%m%d-%H%M%S).db\"); s.backup(d)"'
+  beerstat-api --migrate-from-sqlite /path/to/mydatabase.db
   ```
-- The DB directory is outside the deploy checkout and is not touched by `git reset --hard`.
+  It upserts donations/widgets preserving IDs and syncs the PostgreSQL identity sequences; it is safe to re-run.
+- Before deploying or changing schema, back up the Postgres database:
+  ```bash
+  ssh -p 187 loki@gunlinux.ru 'docker exec db pg_dump -U beerstat_api -d beerstat_api -Fc > /home/loki/backups/beerstat_api-$(date +%Y%m%d-%H%M%S).dump'
+  ```
 
 ## Development
 
 ```bash
 make build     # cargo build --release --locked
-make test      # cargo test --locked (temp SQLite DBs via tempfile)
+make test      # cargo test --locked (requires TEST_DATABASE_URL for PostgreSQL tests)
 make lint      # cargo fmt --check && clippy -D warnings
 make format    # cargo fmt
 ```

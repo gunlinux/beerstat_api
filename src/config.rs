@@ -2,7 +2,7 @@ use std::env;
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    pub sqlite_uri: String,
+    pub database_url: String,
     pub showtime: i64,
     pub sentry_dsn: String,
     pub sentry_traces_sample_rate: f64,
@@ -20,7 +20,10 @@ fn env_or(name: &str, default: &str) -> String {
 impl Config {
     pub fn from_env() -> Result<Self, String> {
         Ok(Self {
-            sqlite_uri: env_or("SQLITE_URI", "beer.db"),
+            database_url: env_or(
+                "DATABASE_URL",
+                "postgresql://postgres:postgres@localhost:5432/beerstat_api",
+            ),
             showtime: env_or("SHOWTIME", "30")
                 .parse::<i64>()
                 .map_err(|e| format!("invalid SHOWTIME: {e}"))?,

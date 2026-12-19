@@ -13,8 +13,6 @@ ExecStartPre=/usr/bin/docker pull gunlinuxloki/beerstat_api:@IMAGE_TAG@
 ExecStart=/usr/bin/docker run --rm --name beerstat_api \
   --network host \
   --env-file /home/loki/projects/bot/beerstat_api/.env \
-  -e SQLITE_URI=/data/mydatabase.db \
-  -v /home/loki/projects/bot/beerstat/instance:/data \
   gunlinuxloki/beerstat_api:@IMAGE_TAG@
 ExecStop=/usr/bin/docker stop beerstat_api
 Restart=on-failure
