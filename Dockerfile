@@ -20,7 +20,6 @@ RUN apt-get update \
 
 WORKDIR /app
 COPY --from=builder /app/target/release/beerstat-api /usr/local/bin/beerstat-api
-COPY static ./static
 
 ENV HOST=127.0.0.1 \
     PORT=6016

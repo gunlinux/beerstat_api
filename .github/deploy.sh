@@ -31,6 +31,30 @@ if [ ! -f .env ]; then
     exit 1
 fi
 
+SNIPPET_SRC="deploy/nginx/bs.gunlinux.ru-static.conf"
+SNIPPET_DST="/etc/nginx/snippets/bs.gunlinux.ru-static.conf"
+SITE="/etc/nginx/sites-available/bs.gunlinux.ru"
+sudo mkdir -p /etc/nginx/snippets
+sudo install -m 644 "$SNIPPET_SRC" "$SNIPPET_DST"
+if [ ! -f "$SITE" ]; then
+    echo "ERROR: $SITE is missing — cannot configure nginx static serving." >&2
+    exit 1
+fi
+if ! grep -qF "$SNIPPET_DST" "$SITE"; then
+    BACKUP="$(mktemp)"
+    sudo cp "$SITE" "$BACKUP"
+    sudo sed -i "/^[[:space:]]*listen[[:space:]]*443.*;/a\\    include $SNIPPET_DST;" "$SITE"
+    if ! grep -qF "$SNIPPET_DST" "$SITE" || ! sudo nginx -t; then
+        sudo cp "$BACKUP" "$SITE"
+        rm -f "$BACKUP"
+        echo "ERROR: failed to enable $SNIPPET_DST in $SITE — restored previous config." >&2
+        exit 1
+    fi
+    rm -f "$BACKUP"
+fi
+sudo nginx -t
+sudo systemctl reload nginx
+
 docker pull "$IMAGE:$TAG" >/dev/null
 
 sed -e "s|@IMAGE_TAG@|$TAG|g" deploy/bs.gunlinux.ru.service \
