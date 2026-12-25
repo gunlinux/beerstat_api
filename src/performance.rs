@@ -104,11 +104,13 @@ fn transaction_item(
     let event_id = event_id
         .map(str::to_string)
         .unwrap_or_else(|| Uuid::new_v4().simple().to_string());
-    let timestamp = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+    let now = Utc::now();
+    let end_secs = now.timestamp_millis() as f64 / 1000.0;
+    let timestamp = now.to_rfc3339_opts(SecondsFormat::Millis, true);
     let mut transaction = json!({
         "event_id": event_id,
         "transaction": name,
-        "start_timestamp": -duration_secs,
+        "start_timestamp": end_secs - duration_secs,
         "timestamp": timestamp,
         "platform": "python",
         "environment": environment,
@@ -322,8 +324,13 @@ mod tests {
         );
         let txn: Value = serde_json::from_str(lines[2]).unwrap();
         assert_eq!(txn["transaction"], "bs.gunlinux.ru /");
-        assert_eq!(txn["start_timestamp"], -0.0123);
         assert!(txn["timestamp"].as_str().unwrap().ends_with('Z'));
+        let end = chrono::DateTime::parse_from_rfc3339(txn["timestamp"].as_str().unwrap())
+            .unwrap()
+            .timestamp_millis() as f64
+            / 1000.0;
+        let start = txn["start_timestamp"].as_f64().unwrap();
+        assert!((end - start - 0.0123).abs() < 0.002);
     }
 
     #[test]
